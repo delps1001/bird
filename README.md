@@ -53,6 +53,16 @@ python main.py --birdnetpi-db /path/to/birds.db --interval 60
 python main.py --birdnetpi-db /path/to/birds.db --once
 ```
 
+### Display-only mode (BirdNET-Go database)
+
+Reads a BirdNET-Go SQLite database (copied over by `scripts/sync-birdnetgo-db.sh`). Works with BirdNET v2.4 and BirdNET+ v3.0 detections, alone or mixed.
+
+```bash
+python main.py --birdnetgo-db birdnet.db --renderer focus
+```
+
+`assets/birdnet_species.tsv` maps every scientific name those models use to one common name, so renamed birds keep their art and totals. Non-birds and detections marked as false positives in BirdNET-Go are not shown. Rebuild the table with `scripts/build_species_table.py` when a model or BirdNET-Go's taxonomy changes. It is derived from the BirdNET label files, [OpenFauna](https://github.com/tphakala/openfauna) (CC BY-SA 4.0) and BirdNET-Go's genus taxonomy (eBird/Clements, Cornell Lab of Ornithology, non-commercial use; GBIF).
+
 ### CLI options
 
 | Flag | Default | Description |
