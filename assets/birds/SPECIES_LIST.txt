@@ -234,6 +234,7 @@ sanderling.png
 sandhill_crane.png
 sandwich_tern.png
 savannah_sparrow.png
+say's_phoebe.png
 scarlet_tanager.png
 seaside_sparrow.png
 sedge_wren.png
