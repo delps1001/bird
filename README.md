@@ -63,6 +63,30 @@ python main.py --birdnetgo-db birdnet.db --renderer focus
 
 `assets/birdnet_species.tsv` maps every scientific name those models use to one common name, so renamed birds keep their art and totals. Non-birds and detections marked as false positives in BirdNET-Go are not shown. Rebuild the table with `scripts/build_species_table.py` when a model or BirdNET-Go's taxonomy changes. It is derived from the BirdNET label files, [OpenFauna](https://github.com/tphakala/openfauna) (CC BY-SA 4.0) and BirdNET-Go's genus taxonomy (eBird/Clements, Cornell Lab of Ornithology, non-commercial use; GBIF).
 
+### Switching between views
+
+`--schedule` replaces `--renderer` with a file of rules, so the frame can show different views at different hours, rotate through several on an interval, or both. [`views.example.toml`](views.example.toml) is a starting point.
+
+```toml
+[[show]]                          # 6 PM to 6 AM: one view
+views = ["scoreboard"]
+from = "18:00"
+to = "06:00"
+
+[[show]]                          # the rest of the day: take turns
+views = ["focus", "fieldguide"]
+every = "30m"
+```
+
+```bash
+python main.py --birdnetgo-db birdnet.db --schedule views.toml
+```
+
+- `views` takes any `--renderer` names. With two or more, `every` sets how often to move to the next (minutes or hours: `"30m"`, `"2h"`). Waveshare advises at least 3 minutes between refreshes of the panel.
+- `from` and `to` are 24-hour local times and can run past midnight.
+- The first rule whose hours include the current time wins. The last rule must have no hours, so there is always a view to show.
+- The switch happens on the first refresh after the set time, so up to `--interval` seconds late. Restart the service after editing the file.
+
 ### CLI options
 
 | Flag | Default | Description |
@@ -73,6 +97,7 @@ python main.py --birdnetgo-db birdnet.db --renderer focus
 | `--db` | `detections.db` | Path to local detections database |
 | `--birdnetpi-db` | — | Path to BirdNET-Pi `birds.db` (enables display-only mode) |
 | `--renderer` | `grid` | Display layout (`grid`, `tower`, `focus`, ...). `focus` shows only the single rarest bird |
+| `--schedule` | — | TOML file that switches views by time of day or on an interval; replaces `--renderer` |
 | `--output` | `output` | Directory for rendered display images |
 | `--assets` | `assets/birds` | Directory containing bird images |
 | `--width` | `800` | Display width in pixels |
@@ -107,6 +132,7 @@ src/bird_listener/
 ├── ranking/            # Species ranking by rarity and confidence
 ├── display/            # Rendering and display drivers (e-ink + file output)
 ├── config.py           # Application configuration
+├── schedule.py         # Which view to show when
 ├── orchestrator.py     # Main loop (capture mode + display-only mode)
 └── ports.py            # Protocol interfaces
 ```
