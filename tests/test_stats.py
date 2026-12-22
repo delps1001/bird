@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from bird_listener.stats.finder import YARD, Heard, Stat, find_stats, pick_stats
+from bird_listener.stats.finder import YARD, Heard, Stat, day_facts, find_stats, pick_stats
 
 START = date(2026, 4, 1)
 CARDINAL, WREN, OWL = "Northern Cardinal", "Carolina Wren", "Barred Owl"
@@ -118,4 +118,42 @@ def test_pick_is_varied_and_skips_repeats():
     picked = pick_stats(s, limit=4, already_shown=[s[2]])
     assert [(p.kind, p.subject) for p in picked] == [
         ("most", "A"), ("most", "C"), ("species", YARD), ("streak", "D"),
+    ]
+
+
+def test_a_sighting_by_a_newer_model_ends_an_absence():
+    ev = background(range(41)) + background(range(35, 41), model=2)
+    ev += heard(OWL, 5, [21]) + heard(OWL, 38, [21], model=2) + heard(OWL, 40, [21])
+    assert ("comeback", OWL) not in stats_on(ev, 40)
+
+
+def test_a_bird_only_a_newer_model_heard_is_not_a_miss():
+    ev = background(range(41))
+    for n in range(40):
+        ev += heard(CARDINAL, n, range(8, 13))
+    ev += heard(CARDINAL, 40, [8], model=2)
+    assert ("fewest", CARDINAL) not in stats_on(ev, 40)
+
+
+def test_a_tied_bird_is_not_the_most_heard():
+    ev = background(range(40)) + heard(WREN, 40, range(7, 16))
+    assert ("leader", CARDINAL) not in stats_on(ev + heard(CARDINAL, 40, range(7, 16)), 40)
+    assert ("leader", CARDINAL) in stats_on(ev + heard(CARDINAL, 40, range(7, 17)), 40)
+
+
+def test_earliest_needs_a_clear_margin():
+    ev = background(range(41))
+    for n in range(40):
+        ev += heard(CARDINAL, n, [6], minute=30)
+    assert ("earliest", CARDINAL) not in stats_on(ev + heard(CARDINAL, 40, [6], minute=25), 40)
+    assert ("earliest", CARDINAL) in stats_on(ev + heard(CARDINAL, 40, [6], minute=5), 40)
+
+
+def test_day_facts():
+    ev = heard(WREN, 0, [8, 9, 13]) + heard(CARDINAL, 0, [13]) + heard(OWL, 1, [21])
+    end = datetime(2026, 4, 1, 23, 59)
+    assert [f.text for f in day_facts(ev, end)] == [
+        "2 species heard",
+        "Carolina Wren was around the most, in 3 different hours",
+        "Busiest around 1 PM, with 2 species",
     ]
