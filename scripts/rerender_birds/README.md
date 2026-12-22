@@ -27,3 +27,8 @@ python install.py choice.txt picks.py
 
 Work files go to `./work` (override with `BIRD_WORK`); the repo root can be overridden with `BIRD_REPO`.
 Each generation costs about $0.01.
+
+## Gemini
+
+`gemini.py` draws one bird with Gemini from a reference photo, using existing sprites as style guides. It needs
+`GEMINI_API_KEY` (environment or `.env`) but neither `rembg` nor `pixellab`. See the top of the file for usage.
