@@ -1,0 +1,14 @@
+# Which view the frame shows, and when. Use it with: main.py --schedule views.toml
+# The first rule whose hours include the current time wins.
+# Restart the service after a change.
+
+# Evening and night: one view.
+[[show]]
+views = ["scoreboard"]
+from = "18:00"
+to = "06:00"
+
+# The rest of the day: take turns. The last rule must have no hours.
+[[show]]
+views = ["focus", "fieldguide"]
+every = "30m"

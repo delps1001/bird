@@ -6,6 +6,7 @@ import queue
 import threading
 import time
 import wave
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from bird_listener.config import Config
@@ -30,16 +31,18 @@ class Orchestrator:
         display: DisplayDriver,
         audio: AudioSource | None = None,
         analyzer: BirdAnalyzer | None = None,
+        renderer_at: Callable[[datetime], DisplayRenderer] | None = None,
     ) -> None:
+        """``renderer_at`` picks the renderer for a given time, instead of ``renderer``."""
         self._config = config
         self._audio = audio
         self._analyzer = analyzer
         self._repo = repository
-        self._renderer = renderer
+        self._renderer_at = renderer_at or (lambda now: renderer)
         self._display = display
         self._audio_queue: queue.Queue[tuple[bytes, int]] = queue.Queue(maxsize=2)
         self._stop = threading.Event()
-        self._last_ranked_names: list | None = None
+        self._last_shown: tuple | None = None  # (renderer, what it drew)
 
     def run_once(self) -> None:
         """Execute one capture-analyze-render cycle (for testing)."""
@@ -180,20 +183,26 @@ class Orchestrator:
                 recent, lifetime, first_seen=first_seen, new_since=since
             )
 
-        max_birds = getattr(self._renderer, "max_birds", None)
-        display_birds = ranked[:max_birds]
+        renderer = self._renderer_at(now)
+        display_birds = ranked[:getattr(renderer, "max_birds", None)]
 
-        ranked_names: list = [b.common_name for b in display_birds]
-        if getattr(self._renderer, "shows_last_seen", False):
+        refresh_key = getattr(renderer, "refresh_key", None)
+        if refresh_key is not None:
+            # The renderer draws more than the bird list, so it says what counts as a change.
+            content = refresh_key(ranked)
+        elif getattr(renderer, "shows_last_seen", False):
             # Re-render when the same bird is heard again (its last-seen time moves).
-            ranked_names = [(b.common_name, b.last_detected_at) for b in display_birds]
-        if ranked_names == self._last_ranked_names:
-            logger.info("Bird list unchanged, skipping display refresh")
+            content = [(b.common_name, b.last_detected_at) for b in display_birds]
+        else:
+            content = [b.common_name for b in display_birds]
+        shown = (renderer, content)
+        if shown == self._last_shown:
+            logger.info("Nothing new to show, skipping display refresh")
             return
-        self._last_ranked_names = ranked_names
+        self._last_shown = shown
 
         logger.info("Rendering display with %d species...", len(ranked))
-        image = self._renderer.render(
+        image = renderer.render(
             ranked,
             self._config.assets_dir,
             self._config.display_width,
