@@ -12,8 +12,9 @@ from pathlib import Path
 
 from bird_listener.config import Config
 from bird_listener.display.file_driver import FileDisplayDriver
-from bird_listener.display.renderer import PillowRenderer
+from bird_listener.display.views import VIEW_NAMES, create_view
 from bird_listener.orchestrator import Orchestrator
+from bird_listener.schedule import load_schedule
 
 
 def main() -> None:
@@ -58,9 +59,15 @@ def main() -> None:
     )
     parser.add_argument(
         "--renderer",
-        choices=["pillow", "grid", "picolay", "magazine", "scoreboard", "fieldguide", "filmstrip", "tower", "focus"],
+        choices=VIEW_NAMES,
         default="grid",
         help="Which display renderer to use",
+    )
+    parser.add_argument(
+        "--schedule",
+        type=Path,
+        default=None,
+        help="TOML file that switches between views by time of day or on an interval (see views.example.toml); replaces --renderer",
     )
     parser.add_argument("--eink", action="store_true", help="Use e-ink display driver instead of file output")
     parser.add_argument(
@@ -111,47 +118,37 @@ def main() -> None:
         config_kwargs["boundary_inset"] = args.inset
     config = Config(**config_kwargs)
 
-    # Display
-    if config.display_renderer == "grid":
-        from bird_listener.display.grid_layout import GridDisplayLayout
-        from bird_listener.display.grid_renderer import GridRenderer
+    schedule = None
+    if args.schedule is not None:
+        try:
+            schedule = load_schedule(args.schedule, VIEW_NAMES, config.lat, config.lon)
+        except (OSError, ValueError) as e:
+            parser.error(f"--schedule: {e}")
 
-        grid_layout = GridDisplayLayout(inset=config.boundary_inset)
-        renderer = GridRenderer(layout=grid_layout)
-    elif config.display_renderer == "picolay":
-        from bird_listener.display.grid_layout import GridDisplayLayout
-        from bird_listener.display.grid_renderer_picolay import PicolayGridRenderer
-
-        grid_layout = GridDisplayLayout(inset=config.boundary_inset)
-        renderer = PicolayGridRenderer(layout=grid_layout)
-    elif config.display_renderer == "magazine":
-        from bird_listener.display.magazine_renderer import MagazineRenderer
-        renderer = MagazineRenderer(inset=config.boundary_inset)
-    elif config.display_renderer == "scoreboard":
-        from bird_listener.display.scoreboard_renderer import ScoreboardRenderer
-        renderer = ScoreboardRenderer(inset=config.boundary_inset)
-    elif config.display_renderer == "fieldguide":
-        from bird_listener.display.fieldguide_renderer import FieldGuideRenderer
-        renderer = FieldGuideRenderer(inset=config.boundary_inset)
-    elif config.display_renderer == "filmstrip":
-        from bird_listener.display.filmstrip_renderer import FilmstripRenderer
-        renderer = FilmstripRenderer(inset=config.boundary_inset)
-    elif config.display_renderer == "tower":
-        from bird_listener.display.tower_renderer import TowerRenderer
-        renderer = TowerRenderer(inset=config.boundary_inset)
-    elif config.display_renderer == "focus":
-        from bird_listener.display.focus_renderer import FocusRenderer
-        renderer = FocusRenderer(inset=config.boundary_inset, qr_base_url=args.qr_base_url)
-    else:
-        renderer = PillowRenderer()
+    current = None
     if args.nfc_port is not None:
         if not args.qr_base_url:
             parser.error("--nfc-port requires --qr-base-url")
         from bird_listener.nfc_redirect import CurrentDetection, RecordingRenderer, start_server
 
         current = CurrentDetection()
-        renderer = RecordingRenderer(renderer, current)
         start_server(args.qr_base_url, current, args.nfc_port)
+
+    def make_orchestrator(repository, **kwargs) -> Orchestrator:
+        names = schedule.views if schedule else (config.display_renderer,)
+        views = {name: create_view(name, config, repository, args.qr_base_url) for name in names}
+        if current is not None:
+            views = {name: RecordingRenderer(view, current) for name, view in views.items()}
+        return Orchestrator(
+            config=config,
+            repository=repository,
+            renderer=views[names[0]],
+            display=display,
+            renderer_at=(lambda now: views[schedule.view_at(now)]) if schedule else None,
+            **kwargs,
+        )
+
+    # Display
     if args.eink:
         from bird_listener.display.eink_driver import EinkDisplayDriver
         display = EinkDisplayDriver()
@@ -171,12 +168,7 @@ def main() -> None:
             min_confidence=config.min_confidence,
         )
 
-        orchestrator = Orchestrator(
-            config=config,
-            repository=repository,
-            renderer=renderer,
-            display=display,
-        )
+        orchestrator = make_orchestrator(repository)
         orchestrator.run_display_only(once=args.once)
     elif args.birdnetgo_db:
         # Display-only mode: read from BirdNET-Go's database
@@ -187,12 +179,7 @@ def main() -> None:
             min_confidence=config.min_confidence,
         )
 
-        orchestrator = Orchestrator(
-            config=config,
-            repository=repository,
-            renderer=renderer,
-            display=display,
-        )
+        orchestrator = make_orchestrator(repository)
         orchestrator.run_display_only(once=args.once)
     else:
         # Standard mode: capture audio and analyze
@@ -222,11 +209,8 @@ def main() -> None:
         conn = init_db(config.db_path)
         repository = SQLiteDetectionRepository(conn)
 
-        orchestrator = Orchestrator(
-            config=config,
-            repository=repository,
-            renderer=renderer,
-            display=display,
+        orchestrator = make_orchestrator(
+            repository,
             audio=audio,
             analyzer=analyzer,
         )
