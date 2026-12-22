@@ -1,0 +1,272 @@
+"""Find the day's most unusual bird statistics.
+
+A few stat templates ("most since", "first since", "longest streak", ...) are
+tried on every bird. Each result is scored by how many earlier days it stands
+out from: something not seen in the previous ``n`` recorded days has a chance of
+about 1 in ``n + 1``, so it scores ``log2(n + 1)``. That puts every template on
+one scale.
+
+Three properties of the data shape the comparisons:
+
+* Counts are detections, not birds, so activity is measured in distinct clock
+  hours in which a bird was heard.
+* Models differ in how much they detect. Each comparison uses only models that
+  ran for the whole period compared (see :func:`_eras`).
+* Days when the microphone was off, or on only briefly, say nothing about
+  absence. They are never counted as quiet days.
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from statistics import median
+from typing import Iterable, NamedTuple
+
+YARD = "yard"  # subject of stats about all birds together
+
+_MIN_DAYS = 14  # shortest look-back worth mentioning
+_NEW_SPECIES_MIN_DAYS = 30  # early on, every bird is new
+_ONE_DAY = timedelta(days=1)
+
+
+class Heard(NamedTuple):
+    """One detection, as the finder needs it. ``at`` is naive local time."""
+
+    bird: str
+    model_id: int
+    at: datetime
+
+
+@dataclass(frozen=True)
+class Stat:
+    kind: str
+    subject: str  # a bird's common name, or YARD
+    text: str
+    score: float
+
+
+def _bits(days: int) -> float:
+    return math.log2(days + 1)
+
+
+def _day(d: date, today: date) -> str:
+    text = f"{d:%B} {d.day}"
+    return text if d.year == today.year else f"{text}, {d.year}"
+
+
+def _plural(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+class _History:
+    """Per-day activity up to and including ``today``, for one set of models."""
+
+    def __init__(self, heard: Iterable[Heard], today: date) -> None:
+        self.today = today
+        self.hours: dict[str, dict[date, set[int]]] = defaultdict(lambda: defaultdict(set))
+        self.first_at: dict[str, dict[date, datetime]] = defaultdict(dict)
+        self.count: dict[date, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        active: dict[date, set[int]] = defaultdict(set)
+        for bird, _, at in heard:
+            day = at.date()
+            self.hours[bird][day].add(at.hour)
+            self.count[day][bird] += 1
+            active[day].add(at.hour)
+            first = self.first_at[bird].get(day)
+            if first is None or at < first:
+                self.first_at[bird][day] = at
+        # A day counts as recorded when birds were heard in at least 60% of the usual
+        # number of hours. Judge against nearby days: winter days are shorter.
+        self.recorded: set[date] = set()
+        for day, day_hours in active.items():
+            nearby = [len(h) for d, h in active.items() if abs((d - day).days) <= 15]
+            if len(day_hours) >= 0.6 * median(nearby):
+                self.recorded.add(day)
+        self.past = sorted((d for d in self.recorded if d < today), reverse=True)
+
+    def n_hours(self, bird: str, day: date) -> int:
+        return len(self.hours[bird].get(day, ()))
+
+    def heard_days(self, bird: str) -> list[date]:
+        """Days before today with the bird, newest first."""
+        return sorted((d for d in self.hours[bird] if d < self.today), reverse=True)
+
+
+def _eras(heard: list[Heard], today: date) -> list[list[Heard]]:
+    """Split the history into comparable stretches, longest first.
+
+    Each stretch starts when a model started, and keeps only the models that were
+    already running then and still ran within the last day.
+    """
+    first: dict[int, date] = {}
+    last: dict[int, date] = {}
+    for _, model, at in heard:
+        day = at.date()
+        first[model] = min(day, first.get(model, day))
+        last[model] = max(day, last.get(model, day))
+    eras = []
+    for start in sorted(set(first.values())):
+        models = {m for m in first if first[m] <= start and last[m] >= today - _ONE_DAY}
+        if models:
+            eras.append([h for h in heard if h.model_id in models and h.at.date() >= start])
+    return eras
+
+
+def _since(days: list[date], matches) -> tuple[int, date | None]:
+    """Count days (newest first) before the first that ``matches``, and return that day."""
+    for n, day in enumerate(days):
+        if matches(day):
+            return n, day
+    return len(days), None
+
+
+def _extreme(what: str, since: date | None, today: date) -> str:
+    return f"{what} since {_day(since, today)}" if since else f"{what} on record"
+
+
+def _bird_stats(h: _History, bird: str, ever_before: set[str]) -> list[Stat]:
+    today, out = h.today, []
+    x = h.n_hours(bird, today)
+    heard_days = h.heard_days(bird)
+
+    if x and not heard_days:
+        if len(h.past) >= _NEW_SPECIES_MIN_DAYS and bird not in ever_before:
+            out.append(Stat("new", bird, f"First {bird} ever recorded here", _bits(len(h.past)) + 2))
+        return out
+    if not heard_days:
+        return out
+
+    if x:
+        previous = heard_days[0]
+        n = sum(1 for d in h.past if d > previous)
+        if n >= _MIN_DAYS:
+            out.append(Stat("comeback", bird, f"First {bird} since {_day(previous, today)}", _bits(n)))
+
+        n, since = _since(h.past, lambda d: h.n_hours(bird, d) >= x)
+        if x >= 3 and n >= _MIN_DAYS and len(heard_days) >= 5:
+            out.append(Stat(
+                "most", bird,
+                f"{bird} heard in {x} different hours, {_extreme('the most', since, today)}",
+                _bits(n),
+            ))
+
+        streak, day = 1, today - _ONE_DAY
+        while h.n_hours(bird, day):
+            streak, day = streak + 1, day - _ONE_DAY
+        if streak in (14, 21, 30) or (streak >= 50 and streak % 25 == 0):
+            out.append(Stat("streak", bird, f"{bird} heard {streak} days in a row", _bits(streak)))
+
+        # Compare first songs of the morning; anything before 4 AM is a night call.
+        def morning(day: date) -> datetime | None:
+            at = h.first_at[bird].get(day)
+            return at if at and at.hour >= 4 else None
+
+        first = morning(today)
+        if first and first.hour < 10:
+            comparable = [d for d in heard_days if d in h.recorded and morning(d)]
+            n, since = _since(comparable, lambda d: morning(d).time() <= first.time())
+            if n >= _MIN_DAYS:
+                clock = first.strftime("%I:%M %p").lstrip("0")
+                out.append(Stat(
+                    "earliest", bird,
+                    f"First {bird} at {clock}, {_extreme('the earliest', since, today)}",
+                    _bits(n) - 1,
+                ))
+
+    # Quiet days only mean something for a bird that is usually around.
+    recent = h.past[:_MIN_DAYS]
+    if today in h.recorded and len(recent) == _MIN_DAYS:
+        usual = median(h.n_hours(bird, d) for d in recent)
+        n, since = _since(h.past, lambda d: h.n_hours(bird, d) <= x)
+        if n >= _MIN_DAYS and usual >= 3:
+            if x == 0:
+                text = f"No {bird} today, {_extreme('the first miss', since, today)}"
+            else:
+                text = f"{bird} heard in only {_plural(x, 'hour')}, {_extreme('the fewest', since, today)}"
+            out.append(Stat("fewest", bird, text, _bits(n) - 0.5))
+    return out
+
+
+def _yard_stats(h: _History) -> list[Stat]:
+    today, out = h.today, []
+    species = {d: len(h.count[d]) for d in [today, *h.past] if d in h.count}
+    x = species.get(today, 0)
+    if x:
+        n, since = _since(h.past, lambda d: species[d] >= x)
+        if n >= _MIN_DAYS:
+            out.append(Stat("species", YARD, f"{x} species, {_extreme('the most', since, today)}", _bits(n) + 0.5))
+        n, since = _since(h.past, lambda d: species[d] <= x)
+        if n >= _MIN_DAYS and today in h.recorded:
+            out.append(Stat("species", YARD, f"Only {x} species, {_extreme('the fewest', since, today)}", _bits(n)))
+
+        def top(day: date) -> str:
+            return max(h.count[day], key=lambda b: (h.n_hours(b, day), h.count[day][b], b))
+
+        leader = top(today)
+        n, since = _since(h.past, lambda d: top(d) == leader)
+        if n >= _MIN_DAYS and h.n_hours(leader, today) >= 3:
+            when = f"for the first time since {_day(since, today)}" if since else "for the first time"
+            out.append(Stat("leader", leader, f"{leader} was the most-heard bird {when}", _bits(n)))
+
+    # New birds in a week, against every earlier week once the first month has passed.
+    firsts = [min(days) for days in h.hours.values() if days]
+
+    def new_in_week(end: date) -> int:
+        return sum(1 for f in firsts if end - timedelta(days=7) < f <= end)
+
+    if h.past:
+        settled = [d for d in h.past if (d - h.past[-1]).days >= _NEW_SPECIES_MIN_DAYS + 7]
+        x = new_in_week(today)
+        # Report it on the day it happens, not on each of the following days.
+        if x >= 2 and today in firsts:
+            n, since = _since(settled, lambda d: new_in_week(d) >= x)
+            if n >= _MIN_DAYS:
+                out.append(Stat(
+                    "new_week", YARD,
+                    f"{x} new species in a week, {_extreme('the most', since, today)}", _bits(n) + 1,
+                ))
+    return out
+
+
+def find_stats(heard: Iterable[Heard], as_of: datetime) -> list[Stat]:
+    """Every notable stat for the day of ``as_of``, most unusual first.
+
+    Earlier days are cut off at the same clock time as ``as_of``, so a summary made
+    at sunset is not compared with whole days.
+    """
+    today, cutoff = as_of.date(), as_of.time()
+    heard = [h for h in heard if h.at.date() <= today and h.at.time() <= cutoff]
+    ever_before = {h.bird for h in heard if h.at.date() < today}
+
+    best: dict[tuple[str, str], Stat] = {}
+    for era in _eras(heard, today):
+        history = _History(era, today)
+        stats = _yard_stats(history)
+        for bird in list(history.hours):
+            stats += _bird_stats(history, bird, ever_before)
+        for stat in stats:
+            key = (stat.kind, stat.subject)
+            # Eras come longest first, so a shorter one only fills in what is missing.
+            best.setdefault(key, stat)
+    return sorted(best.values(), key=lambda s: (-s.score, s.subject, s.kind))
+
+
+def pick_stats(
+    stats: list[Stat], limit: int = 4, already_shown: Iterable[Stat] = ()
+) -> list[Stat]:
+    """Choose a varied few: one per subject, at most two of a kind, no repeats."""
+    seen = {(s.kind, s.subject) for s in already_shown}
+    picked: list[Stat] = []
+    for stat in stats:
+        if len(picked) == limit:
+            break
+        if (stat.kind, stat.subject) in seen:
+            continue
+        if any(p.subject == stat.subject for p in picked):
+            continue
+        if sum(p.kind == stat.kind for p in picked) >= 2:
+            continue
+        picked.append(stat)
+    return picked
