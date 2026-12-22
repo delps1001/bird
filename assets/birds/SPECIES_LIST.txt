@@ -154,6 +154,7 @@ least_tern.png
 lesser_black_backed_gull.png
 lesser_scaup.png
 lesser_yellowlegs.png
+limpkin.png
 lincoln's_sparrow.png
 little_blue_heron.png
 loggerhead_shrike.png
