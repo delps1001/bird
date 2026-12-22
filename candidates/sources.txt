@@ -1,0 +1,16 @@
+Reference used (reference_p7.jpg):
+p7: https://www.inaturalist.org/observations/249918031 (c) Amber M. King, some rights reserved (CC BY)
+
+All photos considered:
+p0: https://www.inaturalist.org/observations/55312312 (c) mfeaver, some rights reserved (CC BY)
+p1: https://www.inaturalist.org/observations/105528060 (c) Lyndsey, some rights reserved (CC BY)
+p2: https://www.inaturalist.org/observations/414345872 (c) Naelin, some rights reserved (CC BY)
+p3: https://www.inaturalist.org/observations/207425070 (c) Ricard Busquets Reverte, some rights reserved (CC BY)
+p4: https://www.inaturalist.org/observations/415666256 (c) Thomas Boe, some rights reserved (CC BY)
+p5: https://www.inaturalist.org/observations/57582857 (c) mfeaver, some rights reserved (CC BY)
+p6: https://www.inaturalist.org/observations/195099917 (c) Ryan F. Mandelbaum, some rights reserved (CC BY)
+p7: https://www.inaturalist.org/observations/249918031 (c) Amber M. King, some rights reserved (CC BY)
+p8: https://www.inaturalist.org/observations/77990737 (c) mfeaver, some rights reserved (CC BY)
+p9: https://www.inaturalist.org/observations/62582909 (c) mfeaver, some rights reserved (CC BY)
+p10: https://www.inaturalist.org/observations/143982894 (c) mfeaver, some rights reserved (CC BY)
+p11: https://www.inaturalist.org/observations/146717312 (c) William J. Deml, some rights reserved (CC BY)
