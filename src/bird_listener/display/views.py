@@ -18,6 +18,7 @@ VIEW_NAMES = (
     "filmstrip",
     "tower",
     "focus",
+    "stats",
 )
 
 
@@ -59,4 +60,9 @@ def create_view(
     if name == "focus":
         from bird_listener.display.focus_renderer import FocusRenderer
         return FocusRenderer(inset=inset, qr_base_url=qr_base_url)
+    if name == "stats":
+        if not hasattr(repository, "get_heard"):
+            raise ValueError("the stats view needs a BirdNET-Go database (--birdnetgo-db)")
+        from bird_listener.display.stats_renderer import StatsRenderer
+        return StatsRenderer(repository, inset=inset)
     raise ValueError(f"unknown view {name!r}; choose from {', '.join(VIEW_NAMES)}")

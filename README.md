@@ -61,6 +61,12 @@ Reads a BirdNET-Go SQLite database (copied over by `scripts/sync-birdnetgo-db.sh
 python main.py --birdnetgo-db birdnet.db --renderer focus
 ```
 
+The `stats` view shows the day's most unusual stats ("most since August 16", "first since September 29"), with the rarest bird in a small strip. Before noon it sums up the previous day. It needs a BirdNET-Go database. To list the stats for past days:
+
+```bash
+uv run python scripts/daily_stats.py birdnet.db --days 14
+```
+
 `assets/birdnet_species.tsv` maps every scientific name those models use to one common name, so renamed birds keep their art and totals. Non-birds and detections marked as false positives in BirdNET-Go are not shown. Rebuild the table with `scripts/build_species_table.py` when a model or BirdNET-Go's taxonomy changes. It is derived from the BirdNET label files, [OpenFauna](https://github.com/tphakala/openfauna) (CC BY-SA 4.0) and BirdNET-Go's genus taxonomy (eBird/Clements, Cornell Lab of Ornithology, non-commercial use; GBIF).
 
 ### Switching between views

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from bird_listener.persistence.models import Detection
+from bird_listener.stats.finder import Heard
 
 # Built by scripts/build_species_table.py from BirdNET v2.4 and BirdNET+ v3.0.
 _DEFAULT_SPECIES = Path(__file__).resolve().parents[3] / "assets" / "birdnet_species.tsv"
@@ -135,3 +136,12 @@ class BirdNetGoRepository:
         ):
             firsts[name] = min(first, firsts.get(name, first))
         return {name: datetime.fromtimestamp(ts) for name, ts in firsts.items()}
+
+    def get_heard(self) -> list[Heard]:
+        """All bird detections with the model that made them, for the daily stats."""
+        return [
+            Heard(name, model_id, datetime.fromtimestamp(ts))
+            for name, (_, model_id, ts) in self._query(
+                "l.scientific_name, d.model_id, d.detected_at"
+            )
+        ]

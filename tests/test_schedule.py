@@ -174,8 +174,16 @@ def test_warns_when_faster_than_the_panel_allows(tmp_path, caplog) -> None:
 
 @pytest.mark.parametrize("name", VIEW_NAMES)
 def test_every_view_can_be_built_and_drawn_in_portrait(name, db) -> None:
-    view = create_view(name, Config(), SQLiteDetectionRepository(db))
+    repo = SQLiteDetectionRepository(db)
+    if name == "stats":
+        repo.get_heard = lambda: []  # only BirdNET-Go databases have it
+    view = create_view(name, Config(), repo)
     assert view.render([], Path("assets/birds"), 480, 800).size == (480, 800)
+
+
+def test_stats_view_explains_which_database_it_needs(db) -> None:
+    with pytest.raises(ValueError, match="BirdNET-Go"):
+        create_view("stats", Config(), SQLiteDetectionRepository(db))
 
 
 class _View:
