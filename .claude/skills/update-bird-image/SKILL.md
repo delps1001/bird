@@ -14,10 +14,10 @@ Sprites are 64x64 RGBA PNGs in `assets/birds/<name>.png` (name = lowercase, unde
 
 ## Gemini route
 
-1. **Where to run.** It needs `GEMINI_API_KEY` in the environment or in the git-ignored `<repo>/.env`, and network access to iNaturalist and the Gemini API. Cloud containers may lack either; then run it on the user's Mac. Never print the key, pass it on a command line, or commit it.
+1. **Where to run.** It needs `GEMINI_API_KEY` in the environment or in the git-ignored `<repo>/.env`, and network access to iNaturalist and the Gemini API. Cloud containers may lack either; then run it on the user's Mac. If the key is in neither place, check project memory or ask the user where it is, and load it for this one process only. Never print the key, pass it on a command line, or commit it.
 2. **Set up** in a scratch dir outside the repo: `python3 -m venv v && ./v/bin/pip install -q pillow numpy scipy requests`. Work files go to `./work`.
 3. **Reference photo.** Use the user's photo of the bird, or `python <repo>/scripts/rerender_birds/gemini.py photos <name>`, then look at `sheet.jpg` and pick a sharp adult side profile with bill, tail and feet visible. Its credit is in `sources.txt`.
-4. **Draw.** `gemini.py draw <name> <photo> --style <two or three existing sprites of similar build> --hint "<field marks>"` makes 4 takes. Look at `compare.png`. Check the field marks, one bird facing left, thin bill and legs intact, no magenta fringe, no holes. Fix pose or plumage by drawing again with a better `--hint`; fix lost thin parts or fringe with `gemini.py shrink <name> --cover 0.3`. The magenta backdrop removal can eat vivid purple plumage.
+4. **Draw.** `gemini.py draw <name> <photo> --style <two or three existing sprites of similar build> --hint "<field marks>"` makes 4 takes. Look at `compare.png`. Check the field marks, one bird facing left, thin bill and legs intact, no magenta fringe, no holes. Fix pose or plumage by drawing again with a better `--hint`; `gemini.py shrink <name>` redoes the reduction without an API call (it keeps the drawn pixels one to one when they sit on a grid, otherwise it box-shrinks; then `--cover 0.3` keeps thinner parts). The magenta backdrop removal can eat vivid purple plumage.
 5. **Install.** `gemini.py install <name> --take <n>` writes the sprite and adds it to `SPECIES_LIST.txt`. The filename must match `species_to_filename()` in `src/bird_listener/display/common.py`.
 6. Continue with **Verify** and **PR** below (credit the photo in the PR body).
 

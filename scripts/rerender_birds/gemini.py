@@ -8,7 +8,7 @@ usage:
       Ask Gemini for pixel art of the bird, then shrink each take to 64x64. Writes the full drawings and
       sprites to work/gemini/<name>/ and compare.png (current sprite first, then each take, 6x).
   python gemini.py shrink <name> [--takes 4] [--fit 62] [--colors 32] [--cover 0.4]
-      Redo only the shrinking, with no API call.
+      Redo only the shrinking, with no API call. --fit and --cover matter only when no pixel grid is found.
   python gemini.py install <name> --take 2
       Write the chosen take to assets/birds/<name>.png and list it in SPECIES_LIST.txt.
 
@@ -74,9 +74,33 @@ def generate(prompt, images, key):
     return Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB")
 
 
+def find_grid(rgb, axis):
+    """(pitch, offset) of the drawn pixels along an axis, or None when the drawing has no regular grid."""
+    edges = np.abs(np.diff(rgb, axis=axis)).sum(axis=(1 - axis, 2)); n = len(edges)
+    best = (0, None)
+    for pitch in np.arange(n / 90, n / 40, 0.02):
+        for off in np.arange(0, pitch, 1.0):
+            lines = np.round(np.arange(off, n - 1, pitch)).astype(int)
+            near = edges[lines] + edges[np.maximum(lines - 1, 0)] + edges[np.minimum(lines + 1, n - 1)]
+            score = near.mean() / (3 * edges.mean())           # 1 = no better than random lines
+            if score > best[0]: best = (score, (pitch, off + 1))
+    return best[1] if best[0] > 2 else None
+
+
+def sample_grid(rgb, bird, grid_x, grid_y):
+    """One colour per drawn pixel, taken as the median of its middle, so that spots stay crisp."""
+    def spans(grid, n):
+        pitch, off = grid; start = np.arange(off - pitch, n, pitch)
+        return [(int(max(0, a + pitch * 0.3)), int(a + pitch * 0.7) + 1) for a in start if 0 <= a + pitch / 2 < n]
+    xs, ys = spans(grid_x, rgb.shape[1]), spans(grid_y, rgb.shape[0])
+    col = np.array([[np.median(rgb[y0:y1, x0:x1], axis=(0, 1)) for x0, x1 in xs] for y0, y1 in ys])
+    return col, np.array([[bird[y0:y1, x0:x1].mean() > 0.5 for x0, x1 in xs] for y0, y1 in ys])
+
+
 def shrink(im, fit=62, colors=32, cover=0.4):
-    """Key out the magenta backdrop and box-shrink to a 64x64 RGBA sprite standing on the bottom edge.
-    A sprite pixel is kept when the bird covers at least `cover` of it: lower keeps thinner bills and legs."""
+    """Key out the magenta backdrop and reduce to a 64x64 RGBA sprite standing on the bottom edge.
+    When the drawing sits on a regular grid that fits, each drawn pixel becomes one sprite pixel. Otherwise it is
+    box-shrunk, and a sprite pixel is kept when the bird covers at least `cover` of it (lower keeps thinner legs)."""
     rgb = np.array(im.convert("RGB")).astype(float)
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     bird = np.minimum(r, b) - g < 70                          # also catches off-shade and blended magenta
@@ -85,21 +109,32 @@ def shrink(im, fit=62, colors=32, cover=0.4):
         sys.exit("Nothing left after removing the background")
     sizes = ndi.sum(bird, lab, range(1, k + 1))
     bird = np.isin(lab, 1 + np.where(sizes >= sizes.max() * 0.01)[0])
+    grids = find_grid(rgb, 1), find_grid(rgb, 0)
+    if all(grids):
+        col, mask = sample_grid(rgb, bird, *grids)
+        ys, xs = np.where(mask); box = np.s_[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        col, mask = col[box], mask[box]
+        if max(mask.shape) <= 64:
+            print("  kept the drawn pixels, grid", mask.shape[::-1]); return finish(col, mask, colors)
+    print("  no usable grid, box-shrinking")
     ys, xs = np.where(bird); box = np.s_[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
     rgb, bird = rgb[box], bird[box].astype(float)
     h, w = bird.shape; s = fit / max(h, w); size = (max(1, round(w * s)), max(1, round(h * s)))
     small = lambda a: np.array(Image.fromarray(a.astype("float32")).resize(size, Image.BOX))
     al = small(bird)
     col = np.dstack([small(rgb[..., c] * bird) for c in range(3)]) / np.maximum(al, 1e-3)[..., None]
-    mask = al >= cover
+    return finish(col, al >= cover, colors)
+
+
+def finish(col, mask, colors):
     # Quantize only the bird's own pixels, so that the backdrop doesn't use up palette entries. MAXCOVERAGE keeps
     # small accents, such as a yellow bill, that MEDIANCUT averages away.
     strip = Image.fromarray(col[mask].clip(0, 255).astype("uint8")[None], "RGB")
-    out = np.zeros((size[1], size[0], 4), "uint8")
+    h, w = mask.shape; out = np.zeros((h, w, 4), "uint8")
     out[mask, :3] = np.array(strip.quantize(colors, method=Image.MAXCOVERAGE, dither=Image.NONE).convert("RGB"))[0]
     out[mask, 3] = 255
     sprite = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    sprite.paste(Image.fromarray(out, "RGBA"), ((64 - size[0]) // 2, 63 - size[1]))
+    sprite.paste(Image.fromarray(out, "RGBA"), ((64 - w) // 2, max(0, 63 - h)))
     return sprite
 
 
