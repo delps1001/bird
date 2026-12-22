@@ -121,7 +121,7 @@ def main() -> None:
     schedule = None
     if args.schedule is not None:
         try:
-            schedule = load_schedule(args.schedule, VIEW_NAMES)
+            schedule = load_schedule(args.schedule, VIEW_NAMES, config.lat, config.lon)
         except (OSError, ValueError) as e:
             parser.error(f"--schedule: {e}")
 

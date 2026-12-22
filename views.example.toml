@@ -2,11 +2,11 @@
 # The first rule whose hours include the current time wins.
 # Restart the service after a change.
 
-# Evening and night: one view.
+# After dark: one view. Times can also be on the clock, such as "18:00".
 [[show]]
 views = ["scoreboard"]
-from = "18:00"
-to = "06:00"
+from = "sunset"
+to = "sunrise"
 
 # The rest of the day: take turns. The last rule must have no hours.
 [[show]]

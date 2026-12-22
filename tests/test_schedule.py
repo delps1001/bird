@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+import time as clock
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -12,15 +13,25 @@ from bird_listener.orchestrator import Orchestrator
 from bird_listener.persistence.models import Detection
 from bird_listener.persistence.repository import SQLiteDetectionRepository
 from bird_listener.schedule import load_schedule
+from bird_listener.sun import sun_times
 
 VIEWS = ("a", "b", "c", "night")
+RALEIGH = (35.88, -78.72)
 REST = '\n[[show]]\nviews = ["a"]\n'
+
+
+SUN_TABLE = [  # from the astral package
+    ("2026-03-08", "07:35", "19:16"),
+    ("2026-06-21", "05:59", "20:34"),
+    ("2026-09-22", "07:03", "19:11"),
+    ("2026-12-22", "07:22", "17:05"),
+]
 
 
 def _load(tmp_path: Path, text: str):
     path = tmp_path / "views.toml"
     path.write_text(text)
-    return load_schedule(path, VIEWS)
+    return load_schedule(path, VIEWS, *RALEIGH)
 
 
 def _at(hhmm: str, day: int = 22) -> datetime:
@@ -100,9 +111,58 @@ def test_mistakes_are_explained(tmp_path, text, message) -> None:
         _load(tmp_path, text)
 
 
-def test_example_file_is_valid() -> None:
+@pytest.fixture
+def eastern(monkeypatch):
+    monkeypatch.setenv("TZ", "America/New_York")
+    clock.tzset()
+    yield
+    monkeypatch.undo()
+    clock.tzset()
+
+
+@pytest.mark.parametrize("day, sunrise, sunset", SUN_TABLE)
+def test_sun_times(eastern, day, sunrise, sunset) -> None:
+    day = date.fromisoformat(day)
+    times = sun_times(day, *RALEIGH)
+    for actual, expected in zip(times, (sunrise, sunset)):
+        expected = datetime.combine(day, datetime.strptime(expected, "%H:%M").time())
+        assert abs(actual - expected) <= timedelta(minutes=3)
+
+
+def test_sun_times_where_the_sun_does_not_set(eastern) -> None:
+    sunrise, sunset = sun_times(date(2026, 6, 21), 80, 20)
+    assert sunset - sunrise == timedelta(days=1)
+
+
+SUNSET_TO_SUNRISE = '[[show]]\nviews = ["night"]\nfrom = "sunset"\nto = "sunrise"\n' + REST
+
+
+@pytest.mark.parametrize("day", ["2026-03-08", "2026-06-21", "2026-11-01", "2026-12-22"])
+def test_sunset_to_sunrise_follows_the_seasons(eastern, tmp_path, day) -> None:
+    s = _load(tmp_path, SUNSET_TO_SUNRISE)
+    sunrise, sunset = sun_times(date.fromisoformat(day), *RALEIGH)
+    second = timedelta(seconds=1)
+    shown = [s.view_at(t) for t in (sunrise - second, sunrise, sunset - second, sunset)]
+    assert shown == ["night", "a", "a", "night"]
+    assert s.view_at(datetime.fromisoformat(day)) == "night"  # midnight
+
+
+def test_rotation_from_sunset_is_not_reset_at_midnight(eastern, tmp_path) -> None:
+    s = _load(tmp_path, '[[show]]\nviews = ["b", "c"]\nevery = "50m"\nfrom = "sunset"\nto = "sunrise"\n' + REST)
+    sunset = sun_times(date(2026, 12, 22), *RALEIGH).sunset
+    assert [s.view_at(sunset + timedelta(minutes=50 * n)) for n in range(14)] == ["b", "c"] * 7
+
+
+def test_rule_is_skipped_when_sunset_comes_after_its_end(eastern, tmp_path) -> None:
+    s = _load(tmp_path, '[[show]]\nviews = ["night"]\nfrom = "sunset"\nto = "20:00"\n' + REST)
+    hours = [timedelta(hours=h) for h in range(24)]
+    assert {s.view_at(datetime(2026, 6, 21) + h) for h in hours} == {"a"}
+    assert s.view_at(_at("19:00")) == "night"
+
+
+def test_example_file_is_valid(eastern) -> None:
     example = Path(__file__).parent.parent / "views.example.toml"
-    assert load_schedule(example, VIEW_NAMES).view_at(_at("20:00")) == "scoreboard"
+    assert load_schedule(example, VIEW_NAMES, *RALEIGH).view_at(_at("20:00")) == "scoreboard"
 
 
 def test_warns_when_faster_than_the_panel_allows(tmp_path, caplog) -> None:

@@ -68,10 +68,10 @@ python main.py --birdnetgo-db birdnet.db --renderer focus
 `--schedule` replaces `--renderer` with a file of rules, so the frame can show different views at different hours, rotate through several on an interval, or both. [`views.example.toml`](views.example.toml) is a starting point.
 
 ```toml
-[[show]]                          # 6 PM to 6 AM: one view
+[[show]]                          # after dark: one view
 views = ["scoreboard"]
-from = "18:00"
-to = "06:00"
+from = "sunset"
+to = "sunrise"
 
 [[show]]                          # the rest of the day: take turns
 views = ["focus", "fieldguide"]
@@ -83,7 +83,7 @@ python main.py --birdnetgo-db birdnet.db --schedule views.toml
 ```
 
 - `views` takes any `--renderer` names. With two or more, `every` sets how often to move to the next (minutes or hours: `"30m"`, `"2h"`). Waveshare advises at least 3 minutes between refreshes of the panel.
-- `from` and `to` are 24-hour local times and can run past midnight.
+- `from` and `to` are 24-hour local times such as `"18:00"`, or `"sunrise"` and `"sunset"`, which follow the seasons at `--lat`/`--lon`. They can run past midnight. If `sunset` to `"20:00"` has nothing left on a day when the sun sets later, the rule is skipped that day.
 - The first rule whose hours include the current time wins. The last rule must have no hours, so there is always a view to show.
 - The switch happens on the first refresh after the set time, so up to `--interval` seconds late. Restart the service after editing the file.
 
@@ -91,8 +91,8 @@ python main.py --birdnetgo-db birdnet.db --schedule views.toml
 
 | Flag | Default | Description |
 |---|---|---|
-| `--lat` | `35.88` | Latitude for BirdNET location filter |
-| `--lon` | `-78.72` | Longitude for BirdNET location filter |
+| `--lat` | `35.88` | Latitude for BirdNET location filter and sunrise/sunset |
+| `--lon` | `-78.72` | Longitude for BirdNET location filter and sunrise/sunset |
 | `--min-conf` | `0.85` | Minimum confidence threshold (0-1) |
 | `--db` | `detections.db` | Path to local detections database |
 | `--birdnetpi-db` | — | Path to BirdNET-Pi `birds.db` (enables display-only mode) |
@@ -133,6 +133,7 @@ src/bird_listener/
 ├── display/            # Rendering and display drivers (e-ink + file output)
 ├── config.py           # Application configuration
 ├── schedule.py         # Which view to show when
+├── sun.py              # Sunrise and sunset for a location
 ├── orchestrator.py     # Main loop (capture mode + display-only mode)
 └── ports.py            # Protocol interfaces
 ```
