@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from bird_listener.persistence.birdnetgo_repository import BirdNetGoRepository
-from bird_listener.stats import day_facts, find_stats, pick_stats
+from bird_listener.stats import find_stats, summarize
 
 
 def main() -> None:
@@ -27,23 +27,15 @@ def main() -> None:
 
     heard = BirdNetGoRepository(args.db, min_confidence=args.min_conf).get_heard()
     last = args.date or date.today() - timedelta(days=1)
-    shown = []
     for back in reversed(range(args.days)):
         day = last - timedelta(days=back)
         print(f"\n{day:%a %b} {day.day}")
         if not any(h.at.date() == day for h in heard):
             print("  (nothing recorded)")
-            shown = []
             continue
         as_of = datetime.combine(day, args.until)
-        stats = find_stats(heard, as_of)
-        picks = pick_stats(stats, args.limit, already_shown=shown)
-        for stat in stats if args.all else picks:
+        for stat in find_stats(heard, as_of) if args.all else summarize(heard, as_of, args.limit):
             print(f"  {stat.score:4.1f}  {stat.text}")
-        shown = picks
-        # Top up a quiet day to three lines with plain facts.
-        for fact in pick_stats(picks + day_facts(heard, as_of), 3)[len(picks):]:
-            print(f"     -  {fact.text}")
 
 
 if __name__ == "__main__":

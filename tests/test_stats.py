@@ -104,10 +104,25 @@ def test_new_species_needs_a_month_of_history():
 def test_earlier_days_are_cut_off_at_the_same_time():
     ev = background(range(41))
     for n in range(40):
-        ev += heard(CARDINAL, n, [8, 9, 18, 19, 20])
-    ev += heard(CARDINAL, 40, [8, 9, 10, 11])
-    assert ("most", CARDINAL) in stats_on(ev, 40, 17, 0)
-    assert ("most", CARDINAL) not in stats_on(ev, 40)
+        ev += heard(CARDINAL, n, [8, 9, 10, 18, 19, 20])
+    ev += heard(CARDINAL, 40, [8, 9, 10])
+    # By 5 PM this is a normal day. Only a finished day can be a quiet one.
+    assert ("fewest", CARDINAL) not in stats_on(ev, 40, 17, 0)
+    assert ("fewest", CARDINAL) in stats_on(ev, 40)
+
+
+def test_a_bird_heard_late_last_night_is_not_back():
+    ev = background(range(41)) + heard(OWL, 5, [21]) + heard(OWL, 39, [21]) + heard(OWL, 40, [16])
+    assert ("comeback", OWL) not in stats_on(ev, 40, 17, 0)
+    assert ("new", OWL) not in stats_on(ev, 40, 17, 0)
+
+
+def test_a_record_must_beat_whole_days():
+    ev = background(range(41))
+    for n in range(40):
+        ev += heard(CARDINAL, n, range(8, 21) if n == 30 else [8, 9])
+    ev += heard(CARDINAL, 40, range(7, 17))
+    assert stats_on(ev, 40, 17, 0).get(("most", CARDINAL)) is None
 
 
 def test_pick_is_varied_and_skips_repeats():
