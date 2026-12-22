@@ -92,10 +92,11 @@ def shrink(im, fit=62, colors=32, cover=0.4):
     al = small(bird)
     col = np.dstack([small(rgb[..., c] * bird) for c in range(3)]) / np.maximum(al, 1e-3)[..., None]
     mask = al >= cover
-    # Quantize only the bird's own pixels, so that the backdrop doesn't use up palette entries.
+    # Quantize only the bird's own pixels, so that the backdrop doesn't use up palette entries. MAXCOVERAGE keeps
+    # small accents, such as a yellow bill, that MEDIANCUT averages away.
     strip = Image.fromarray(col[mask].clip(0, 255).astype("uint8")[None], "RGB")
     out = np.zeros((size[1], size[0], 4), "uint8")
-    out[mask, :3] = np.array(strip.quantize(colors, method=Image.MEDIANCUT, dither=Image.NONE).convert("RGB"))[0]
+    out[mask, :3] = np.array(strip.quantize(colors, method=Image.MAXCOVERAGE, dither=Image.NONE).convert("RGB"))[0]
     out[mask, 3] = 255
     sprite = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     sprite.paste(Image.fromarray(out, "RGBA"), ((64 - size[0]) // 2, 63 - size[1]))
