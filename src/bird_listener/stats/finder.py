@@ -67,6 +67,7 @@ class _History:
     def __init__(self, heard: Iterable[Heard], today: date) -> None:
         self.today = today
         self.hours: dict[str, dict[date, set[int]]] = defaultdict(lambda: defaultdict(set))
+        # First detection from 4 AM on; anything earlier is a night call, not a first song.
         self.first_at: dict[str, dict[date, datetime]] = defaultdict(dict)
         self.count: dict[date, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         active: dict[date, set[int]] = defaultdict(set)
@@ -76,7 +77,7 @@ class _History:
             self.count[day][bird] += 1
             active[day].add(at.hour)
             first = self.first_at[bird].get(day)
-            if first is None or at < first:
+            if at.hour >= 4 and (first is None or at < first):
                 self.first_at[bird][day] = at
         # A day counts as recorded when birds were heard in at least 60% of the usual
         # number of hours. Judge against nearby days: winter days are shorter.
@@ -160,10 +161,7 @@ def _bird_stats(h: _History, logged: _History, bird: str) -> list[Stat]:
         if streak == 30 or (streak >= 50 and streak % 25 == 0):
             out.append(Stat("streak", bird, f"{bird} heard {streak} days in a row", _bits(streak)))
 
-        # Compare first songs of the morning; anything before 4 AM is a night call.
-        def morning(day: date) -> datetime | None:
-            at = logged.first_at[bird].get(day)
-            return at if at and at.hour >= 4 else None
+        morning = logged.first_at[bird].get
 
         # In spring each dawn is a little earlier than the last, so ask for a clear margin.
         def about_as_early(day: date) -> bool:

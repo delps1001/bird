@@ -149,6 +149,14 @@ def test_earliest_needs_a_clear_margin():
     assert ("earliest", CARDINAL) in stats_on(ev + heard(CARDINAL, 40, [6], minute=5), 40)
 
 
+def test_a_night_call_does_not_hide_an_early_morning():
+    ev = background(range(41))
+    for n in range(40):
+        ev += heard(CARDINAL, n, [0, 5] if n == 20 else [8])
+    ev += heard(CARDINAL, 40, [7])
+    assert stats_on(ev, 40)[("earliest", CARDINAL)].text.endswith("the earliest since April 21")
+
+
 def test_day_facts():
     ev = heard(WREN, 0, [8, 9, 13]) + heard(CARDINAL, 0, [13]) + heard(OWL, 1, [21])
     end = datetime(2026, 4, 1, 23, 59)
