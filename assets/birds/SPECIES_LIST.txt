@@ -107,6 +107,7 @@ eastern_wood_pewee.png
 eurasian_collared_dove.png
 eurasian_wigeon.png
 european_starling.png
+evening_grosbeak.png
 field_sparrow.png
 fish_crow.png
 forster's_tern.png
